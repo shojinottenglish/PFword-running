@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Word Runner</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #050510; font-family: 'Inter', sans-serif; touch-action: none; }
+        #game-container { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 10; pointer-events: none; }
+        
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            background: rgba(5, 5, 16, 0.9); backdrop-filter: blur(5px);
+            transition: opacity 0.3s;
+        }
+        
+        .hidden { opacity: 0; pointer-events: none !important; display: none !important; }
+        
+        .neon-text {
+            color: #fff;
+            text-shadow: 0 0 5px #fff, 0 0 10px #fff, 0 0 20px #0ff, 0 0 40px #0ff, 0 0 80px #0ff;
+        }
+        
+        .neon-btn {
+            background: transparent;
+            color: #0ff;
+            border: 2px solid #0ff;
+            box-shadow: 0 0 10px #0ff, inset 0 0 10px #0ff;
+            transition: all 0.2s;
+            pointer-events: auto;
+            flex-shrink: 0;
+        }
+        .neon-btn:hover, .neon-btn:active {
+            background: #0ff; color: #000;
+            box-shadow: 0 0 20px #0ff, inset 0 0 20px #0ff;
+        }
+
+        .neon-btn-pink {
+            background: transparent;
+            color: #f0f;
+            border: 2px solid #f0f;
+            box-shadow: 0 0 10px #f0f, inset 0 0 10px #f0f;
+            transition: all 0.2s;
+            pointer-events: auto;
+            flex-shrink: 0;
+        }
+        .neon-btn-pink:hover, .neon-btn-pink:active {
+            background: #f0f; color: #000;
+            box-shadow: 0 0 20px #f0f, inset 0 0 20px #f0f;
+        }
+
+        #hud {
+            position: absolute; top: 0; left: 0; width: 100%; padding: 20px;
+            display: flex; justify-content: space-between; align-items: flex-start;
+            pointer-events: none;
+        }
+
+        .japanese-prompt {
+            background: rgba(0, 0, 0, 0.8);
+            border: 2px solid #0ff;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
+            border-radius: 10px;
+            padding: 15px 30px;
+            font-size: 32px;
+            font-weight: bold;
+            color: white;
+            text-align: center;
+            max-width: 80%;
+            margin: 0 auto;
+        }
+
+        #damage-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+            z-index: 5;
+        }
+
+        #heal-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 255, 100, 0.4);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+            z-index: 5;
+        }
+
+        #speedup-text {
+            position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 48px; font-weight: 900; color: #ffeb3b;
+            text-shadow: 0 0 20px #ff9800;
+            opacity: 0; transition: opacity 0.3s;
+            z-index: 20; pointer-events: none;
+        }
+
+        /* 復習リスト用スタイル */
+        .review-list {
+            max-height: 35vh;
+            overflow-y: auto;
+            width: 85%;
+            max-width: 500px;
+            background: rgba(10, 5, 20, 0.85);
+            border: 2px solid #f0f;
+            box-shadow: 0 0 15px rgba(255, 0, 255, 0.3);
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 25px;
+            text-align: left;
+            pointer-events: auto; /* スクロール可能に */
+        }
+        
+        /* スクロールバーの装飾 */
+        .review-list::-webkit-scrollbar { width: 8px; }
+        .review-list::-webkit-scrollbar-track { background: rgba(0,0,0,0.5); border-radius: 4px; }
+        .review-list::-webkit-scrollbar-thumb { background: #f0f; border-radius: 4px; }
+
+        .review-item {
+            border-bottom: 1px dashed #555;
+            padding: 8px 0;
+        }
+        .review-item:last-child { border-bottom: none; }
+        .review-en { font-weight: 900; color: #0ff; font-size: 1.3rem; letter-spacing: 0.05em; }
+        .review-jp { color: #eee; font-size: 1rem; font-weight: bold; margin-top: 2px; }
+        .review-header { color: #f0f; font-weight: 900; text-align: center; border-bottom: 2px solid #f0f; padding-bottom: 8px; margin-bottom: 10px; font-size: 1.2rem;}
+
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+    <div id="damage-overlay"></div>
+    <div id="heal-overlay"></div>
+    <div id="speedup-text">SPEED UP! ⚡</div>
+    
+    <div id="ui-layer">
+        <div id="hud" class="hidden flex-col items-center gap-4">
+            <div class="flex justify-between w-full px-4">
+                <div class="text-white text-xl font-bold bg-black/50 px-4 py-2 rounded border border-pink-500 shadow-[0_0_10px_#f0f]">
+                    Lives: <span id="lives-display" class="text-pink-400">❤️❤️❤️</span>
+                </div>
+                <div class="text-white text-xl font-bold bg-black/50 px-4 py-2 rounded border border-cyan-500 shadow-[0_0_10px_#0ff]">
+                    <span id="score-display">0</span> / 40
+                </div>
+            </div>
+            <div class="japanese-prompt" id="jp-prompt">
+                English Word
+            </div>
+            
+            <div class="text-gray-300 text-sm mt-1 font-bold text-center animate-pulse bg-black/50 p-2 rounded">
+                ← 左右スワイプで正解に移動 →<br>
+                <span class="text-yellow-400">↑ 全て不正解なら上スワイプでジャンプ！ ↑</span>
+            </div>
+        </div>
+
+        <div id="screen-menu" class="screen">
+            <h1 class="text-5xl md:text-7xl font-black neon-text mb-4 text-center">WORD<br>RUNNER</h1>
+            <p class="text-white mb-6 text-center px-4 font-bold">
+                迫りくる日本語の壁をぶち破れ！<br><br>
+                <span class="text-yellow-400">※たまに「すべて不正解」の壁が来ます。<br>その時は上にスワイプしてジャンプ回避！</span><br><br>
+                <span class="text-cyan-400">⚡5問正解ごとにスピードアップ！⚡</span><br>
+                <span class="text-pink-400">❤️ピンチの時は回復アイテムが1.5秒だけ出現！（1プレイ2回まで）</span>
+            </p>
+            <button class="neon-btn py-4 px-12 rounded-full font-bold text-2xl" onclick="startGame()">GAME START</button>
+        </div>
+
+        <div id="screen-gameover" class="screen hidden pointer-events-auto">
+            <h2 class="text-6xl font-black text-red-500 mb-2 mt-4" style="text-shadow: 0 0 20px red;">GAME OVER</h2>
+            <p class="text-white mb-4 text-xl font-bold">ライフがなくなりました...</p>
+            
+            <div id="gameover-review" class="review-list"></div>
+
+            <div class="flex gap-4 mb-4">
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame()">もう一度挑戦</button>
+                <button class="neon-btn-pink py-3 px-6 rounded-full font-bold text-lg" onclick="showScreen('screen-menu')">MENU</button>
+            </div>
+        </div>
+
+        <div id="screen-victory" class="screen hidden pointer-events-auto">
+            <h2 class="text-5xl md:text-7xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 to-yellow-600 mb-2 mt-4" style="filter: drop-shadow(0 0 15px rgba(255,215,0,0.6));">YOU DID IT!</h2>
+            <p class="text-cyan-100 text-xl mb-4 font-bold">40問連続クリア達成！</p>
+            
+            <div id="victory-review" class="review-list"></div>
+
+            <div class="flex gap-4 mb-4">
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame()">もう一度挑戦</button>
+                <button class="neon-btn-pink py-3 px-6 rounded-full font-bold text-lg" onclick="showScreen('screen-menu')">MENU</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 英単語データ ---
+        const ALL_WORDS = [
+            {"en": "accomplish", "jp": "成し遂げる"},
+            {"en": "admit", "jp": "認める、入場を許可する"},
+            {"en": "advise", "jp": "忠告する"},
+            {"en": "announce", "jp": "発表する、知らせる"},
+            {"en": "apply", "jp": "応募する、申し込む"},
+            {"en": "approach", "jp": "近づく"},
+            {"en": "argue", "jp": "主張する、議論する"},
+            {"en": "associate", "jp": "結びつける、連想する"},
+            {"en": "avoid", "jp": "避ける"},
+            {"en": "claim", "jp": "主張する、要求する"},
+            {"en": "consider", "jp": "考慮する"},
+            {"en": "criticize", "jp": "批判する"},
+            {"en": "damage", "jp": "損害を与える"},
+            {"en": "deny", "jp": "否定する"},
+            {"en": "embarrass", "jp": "恥ずかしい思いをさせる、困惑させる"},
+            {"en": "enable", "jp": "可能にする"},
+            {"en": "flee", "jp": "逃げる"},
+            {"en": "harm", "jp": "害を与える"},
+            {"en": "impress", "jp": "感銘を与える"},
+            {"en": "inform", "jp": "知らせる"},
+            {"en": "insist", "jp": "主張する、要求する"},
+            {"en": "maintain", "jp": "維持する"},
+            {"en": "manage", "jp": "なんとか～する"},
+            {"en": "mend", "jp": "修理する、直す"},
+            {"en": "neglect", "jp": "怠る、無視する"},
+            {"en": "object", "jp": "反対する"},
+            {"en": "obtain", "jp": "手に入れる"},
+            {"en": "permit", "jp": "許可する"},
+            {"en": "persuade", "jp": "説得する"},
+            {"en": "preserve", "jp": "保存する"},
+            {"en": "prevent", "jp": "防ぐ、妨げる"},
+            {"en": "proceed", "jp": "進む、続ける"},
+            {"en": "realize", "jp": "気づく、実現する"},
+            {"en": "regret", "jp": "後悔する"},
+            {"en": "rely", "jp": "頼る"},
+            {"en": "remain", "jp": "～のままでいる"},
+            {"en": "repent", "jp": "後悔する"},
+            {"en": "submit", "jp": "提出する"},
+            {"en": "succeed", "jp": "成功する"},
+            {"en": "suffer", "jp": "苦しむ"},
+            {"en": "surround", "jp": "囲む"},
+            {"en": "warn", "jp": "警告する"},
+            {"en": "administration", "jp": "管理、運営、本部"},
+            {"en": "advancement", "jp": "進歩、前進"},
+            {"en": "application", "jp": "応募、申し込み"},
+            {"en": "appointment", "jp": "約束、予約"},
+            {"en": "attendance", "jp": "出席"},
+            {"en": "attraction", "jp": "呼び物、アトラクション"},
+            {"en": "audience", "jp": "観客、聴衆"},
+            {"en": "clue", "jp": "手がかり"},
+            {"en": "cooperation", "jp": "協力"},
+            {"en": "crop", "jp": "作物"},
+            {"en": "development", "jp": "開発、発展"},
+            {"en": "duckling", "jp": "アヒルの子"},
+            {"en": "experiment", "jp": "実験"},
+            {"en": "expression", "jp": "表情、表現"},
+            {"en": "fingerprint", "jp": "指紋"},
+            {"en": "intention", "jp": "意図"},
+            {"en": "journalist", "jp": "ジャーナリスト"},
+            {"en": "license", "jp": "免許"},
+            {"en": "objection", "jp": "反対、異議"},
+            {"en": "option", "jp": "選択肢"},
+            {"en": "organizer", "jp": "主催者"},
+            {"en": "perception", "jp": "認識、知覚"},
+            {"en": "priority", "jp": "優先事項"},
+            {"en": "profit", "jp": "利益"},
+            {"en": "protection", "jp": "保護"},
+            {"en": "recommendation", "jp": "勧め、勧告"},
+            {"en": "responsibility", "jp": "責任"},
+            {"en": "shift", "jp": "変化、移行"},
+            {"en": "stress", "jp": "ストレス"},
+            {"en": "sunburn", "jp": "日焼け"},
+            {"en": "swan", "jp": "白鳥"},
+            {"en": "temper", "jp": "怒り、機嫌"},
+            {"en": "victim", "jp": "犠牲者、被災者"},
+            {"en": "accustomed", "jp": "慣れている"},
+            {"en": "afterwards", "jp": "その後"},
+            {"en": "ashamed", "jp": "恥じて"},
+            {"en": "available", "jp": "利用できる、手に入る"},
+            {"en": "complex", "jp": "複雑な"},
+            {"en": "concerned", "jp": "関心がある、心配している"},
+            {"en": "considerable", "jp": "かなりの"},
+            {"en": "considerate", "jp": "思いやりのある"},
+            {"en": "contrary", "jp": "反対の"},
+            {"en": "definitely", "jp": "間違いなく、絶対に"},
+            {"en": "environmental", "jp": "環境の"},
+            {"en": "environmentally-friendly", "jp": "環境に優しい"},
+            {"en": "formal", "jp": "正式な、フォーマルな"},
+            {"en": "injured", "jp": "負傷した"},
+            {"en": "muddy", "jp": "泥だらけの"},
+            {"en": "secretly", "jp": "ひそかに"},
+            {"en": "successfully", "jp": "首尾よく、うまく"},
+            {"en": "touching", "jp": "感動的な"}
+        ];
+
+        const EN_POOL = ALL_WORDS.map(w => w.en);
+        const JP_POOL = ALL_WORDS.map(w => w.jp);
+
+        // --- 状態管理 ---
+        const gameState = {
+            status: 'menu', 
+            score: 0,
+            lives: 3,
+            maxQuestions: 40,
+            currentQuestions: [],
+            questionIndex: 0,
+            mistakes: [], // 間違えた問題を保存する配列
+            
+            // 3D/Action State
+            playerLane: 1, 
+            correctLane: 1,
+            currentIsAllWrong: false, 
+            
+            walls: [], 
+            wallZ: -300, 
+            wallPassed: false, 
+            baseSpeed: 80, // 初期スピード
+            speedMultiplier: 1.0,
+            
+            playerY: 0,
+            isJumping: false,
+            jumpVelocity: 0,
+            
+            // アイテム関連
+            itemActive: false,
+            itemTimer: 0, 
+            itemLane: 0,
+            itemIsHigh: false,
+            healItemSpawnCount: 0,
+
+            lanePositions: [-28, 0, 28] // 画面はみ出し防止のため間隔を狭める(±40 -> ±28)
+        };
+
+        // --- Three.js Setup ---
+        let scene, camera, renderer, clock;
+        let playerMesh, gridHelper, itemMesh;
+
+        function initThreeJS() {
+            const container = document.getElementById('game-container');
+            
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x050510, 0.003); 
+
+            // 縦長画面(スマホ等)の場合は視野角(fov)を広げて左右が収まるようにする
+            const aspect = window.innerWidth / window.innerHeight;
+            const fov = aspect < 1 ? 95 : 75;
+            camera = new THREE.PerspectiveCamera(fov, aspect, 0.1, 1000);
+            camera.position.set(0, 20, 60); // カメラを少し下げて見やすく
+            camera.lookAt(0, 10, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+            
+            const dirLight = new THREE.DirectionalLight(0x00ffff, 1);
+            dirLight.position.set(0, 50, 50);
+            scene.add(dirLight);
+
+            // ===============================================
+            // Player を画像に変更
+            // ===============================================
+            playerMesh = new THREE.Group();
+            
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.crossOrigin = 'Anonymous'; // CORSエラー回避
+            
+            // WebGLでの読み込みエラーを防ぐため、直接画像データを取得できるRaw URLに変換しています
+            const imgUrl = 'https://raw.githubusercontent.com/shojinottenglish/jog/main/running.png';
+            
+            // ロード待ちの間は半透明の枠を表示し、完了後にテクスチャを適用
+            const playerMaterial = new THREE.MeshBasicMaterial({ 
+                color: 0x00ffff,
+                transparent: true,
+                opacity: 0.5,
+                side: THREE.DoubleSide
+            });
+
+            textureLoader.load(imgUrl, function(texture) {
+                playerMaterial.map = texture;
+                playerMaterial.color.setHex(0xffffff); // 画像本来の色にする
+                playerMaterial.opacity = 1.0;
+                playerMaterial.needsUpdate = true;
+            });
+            
+            // 幅12、高さ18の板ポリゴンとして表示
+            const playerPlane = new THREE.Mesh(new THREE.PlaneGeometry(12, 18), playerMaterial);
+            playerPlane.position.y = 9; // 地面からの高さを設定
+            
+            playerMesh.add(playerPlane);
+            
+            // アニメーション用に参照を保存
+            playerMesh.userData.plane = playerPlane;
+
+            playerMesh.position.set(0, 0, 30);
+            scene.add(playerMesh);
+            // ===============================================
+
+            gridHelper = new THREE.GridHelper(400, 40, 0xf000ff, 0x330055);
+            gridHelper.position.y = 0;
+            scene.add(gridHelper);
+
+            const itemGeo = new THREE.OctahedronGeometry(5);
+            const itemMat = new THREE.MeshStandardMaterial({
+                color: 0xff33aa,
+                emissive: 0xff0055,
+                emissiveIntensity: 0.8,
+                wireframe: true
+            });
+            itemMesh = new THREE.Mesh(itemGeo, itemMat);
+
+            window.addEventListener('resize', onWindowResize);
+            setupInput();
+            
+            animate();
+        }
+
+        // --- テクスチャ生成 ---
+        function createTextTexture(text, isCorrect = false) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 595;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = 'rgba(20, 15, 30, 0.98)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.strokeStyle = '#0ff';
+            ctx.lineWidth = 24;
+            ctx.strokeRect(12, 12, canvas.width-24, canvas.height-24);
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            let fontSize = 160;
+            if (text.length > 5) fontSize = 120;
+            if (text.length > 10) fontSize = 85;
+            if (text.length > 15) fontSize = 65;
+            
+            ctx.font = `900 ${fontSize}px 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif`;
+            
+            ctx.shadowColor = '#000000';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetX = 5;
+            ctx.shadowOffsetY = 5;
+
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = '#000000';
+            ctx.fillStyle = '#ffffff';
+
+            function drawTextWithOutline(txt, x, y) {
+                ctx.strokeText(txt, x, y);
+                ctx.fillText(txt, x, y);
+            }
+
+            if (text.length > 7) {
+                if (text.includes('、')) {
+                    const parts = text.split('、');
+                    drawTextWithOutline(parts[0] + '、', canvas.width/2, canvas.height/2 - fontSize * 0.7);
+                    drawTextWithOutline(parts[1], canvas.width/2, canvas.height/2 + fontSize * 0.7);
+                } else {
+                    const mid = Math.ceil(text.length / 2);
+                    drawTextWithOutline(text.slice(0, mid), canvas.width/2, canvas.height/2 - fontSize * 0.7);
+                    drawTextWithOutline(text.slice(mid), canvas.width/2, canvas.height/2 + fontSize * 0.7);
+                }
+            } else {
+                drawTextWithOutline(text, canvas.width/2, canvas.height/2);
+            }
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.generateMipmaps = false;
+            texture.minFilter = THREE.LinearFilter;
+            texture.magFilter = THREE.LinearFilter;
+            
+            return texture;
+        }
+
+        // --- ゲームロジック ---
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex != 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
+            }
+            return array;
+        }
+
+        function getRandJPWords(excludeWord, count) {
+            let words = [];
+            while(words.length < count) {
+                const randomJp = JP_POOL[Math.floor(Math.random() * JP_POOL.length)];
+                if (randomJp !== excludeWord && !words.includes(randomJp)) {
+                    words.push(randomJp);
+                }
+            }
+            return words;
+        }
+
+        function spawnNextQuestion() {
+            gameState.walls.forEach(mesh => scene.remove(mesh));
+            gameState.walls = [];
+            gameState.wallPassed = false;
+
+            if (gameState.questionIndex >= gameState.maxQuestions) {
+                triggerVictory();
+                return;
+            }
+
+            const currentQ = gameState.currentQuestions[gameState.questionIndex];
+            
+            gameState.currentIsAllWrong = Math.random() < 0.25;
+            let options = [];
+            
+            if (gameState.currentIsAllWrong) {
+                document.getElementById('jp-prompt').innerText = currentQ.en;
+                
+                let wrongs = getRandJPWords(currentQ.jp, 3);
+                options = [
+                    { text: wrongs[0], correct: false },
+                    { text: wrongs[1], correct: false },
+                    { text: wrongs[2], correct: false }
+                ];
+                gameState.correctLane = -1; 
+            } else {
+                document.getElementById('jp-prompt').innerText = currentQ.en;
+                
+                let wrongs = getRandJPWords(currentQ.jp, 2);
+                options = [
+                    { text: currentQ.jp, correct: true },
+                    { text: wrongs[0], correct: false },
+                    { text: wrongs[1], correct: false }
+                ];
+                shuffle(options);
+                gameState.correctLane = options.findIndex(o => o.correct);
+            }
+
+            // 壁のサイズをレーン間隔に合わせて小さく変更
+            const wallGeo = new THREE.PlaneGeometry(26, 15);
+            
+            for (let i = 0; i < 3; i++) {
+                const opt = options[i];
+                const tex = createTextTexture(opt.text, false); 
+                const mat = new THREE.MeshBasicMaterial({ 
+                    map: tex, transparent: true, side: THREE.DoubleSide
+                });
+                
+                const wall = new THREE.Mesh(wallGeo, mat);
+                wall.position.set(gameState.lanePositions[i], 10, -300); // 高さを微調整
+                scene.add(wall);
+                gameState.walls.push(wall);
+            }
+
+            gameState.wallZ = -300;
+            gameState.speedMultiplier = 1.0;
+
+            if (gameState.lives === 1 && !gameState.itemActive && gameState.healItemSpawnCount < 2) {
+                gameState.healItemSpawnCount++;
+                gameState.itemActive = true;
+                gameState.itemTimer = 1.5; 
+                gameState.itemLane = Math.floor(Math.random() * 3);
+                gameState.itemIsHigh = Math.random() > 0.5; 
+                
+                itemMesh.position.set(
+                    gameState.lanePositions[gameState.itemLane],
+                    gameState.itemIsHigh ? 16 : 5, // 高さを少し調整
+                    30 
+                );
+                scene.add(itemMesh);
+            }
+        }
+
+        // --- 入力制御 ---
+        let touchStartX = 0;
+        let touchStartY = 0;
+        
+        function setupInput() {
+            document.addEventListener('touchmove', (e) => {
+                if (gameState.status === 'playing') e.preventDefault();
+            }, {passive: false});
+
+            window.addEventListener('touchstart', (e) => {
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+            }, {passive: false});
+
+            window.addEventListener('touchend', (e) => {
+                if (gameState.status !== 'playing') return;
+                const touchEndX = e.changedTouches[0].clientX;
+                const touchEndY = e.changedTouches[0].clientY;
+                
+                const diffX = touchEndX - touchStartX;
+                const diffY = touchEndY - touchStartY;
+                
+                if (Math.abs(diffX) > Math.abs(diffY)) {
+                    if (diffX > 40) {
+                        gameState.playerLane = Math.min(2, gameState.playerLane + 1); 
+                    } else if (diffX < -40) {
+                        gameState.playerLane = Math.max(0, gameState.playerLane - 1); 
+                    }
+                } else {
+                    if (diffY < -40 && !gameState.isJumping) {
+                        jump(); 
+                    }
+                }
+            }, {passive: false});
+
+            window.addEventListener('keydown', (e) => {
+                if (gameState.status !== 'playing') return;
+                if (e.key === 'ArrowLeft') {
+                    gameState.playerLane = Math.max(0, gameState.playerLane - 1);
+                } else if (e.key === 'ArrowRight') {
+                    gameState.playerLane = Math.min(2, gameState.playerLane + 1);
+                } else if (e.key === 'ArrowUp' && !gameState.isJumping) {
+                    jump();
+                }
+            });
+        }
+
+        function jump() {
+            gameState.isJumping = true;
+            gameState.jumpVelocity = 130; 
+        }
+
+        function damageEffect() {
+            const overlay = document.getElementById('damage-overlay');
+            overlay.style.opacity = '1';
+            setTimeout(() => { overlay.style.opacity = '0'; }, 300);
+            
+            camera.position.x += (Math.random() - 0.5) * 8;
+            camera.position.y += (Math.random() - 0.5) * 8;
+        }
+
+        function healEffect() {
+            const overlay = document.getElementById('heal-overlay');
+            overlay.style.opacity = '1';
+            setTimeout(() => { overlay.style.opacity = '0'; }, 300);
+        }
+
+        function speedUpEffect() {
+            const el = document.getElementById('speedup-text');
+            el.style.opacity = '1';
+            setTimeout(() => { el.style.opacity = '0'; }, 1500);
+        }
+
+        // --- 復習リストの生成 ---
+        function populateReviewList(containerId) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = ''; 
+
+            if (gameState.mistakes.length === 0) {
+                container.innerHTML = '<p class="text-center text-yellow-300 font-bold py-4 text-xl">全問正解！完璧です！✨</p>';
+                return;
+            }
+
+            let html = '<div class="review-header">間違えた単語の復習</div>';
+            gameState.mistakes.forEach(m => {
+                html += `
+                    <div class="review-item">
+                        <div class="review-en">${m.en}</div>
+                        <div class="review-jp">${m.jp}</div>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        // --- メインループ ---
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+
+            if (gameState.status === 'playing') {
+                const targetX = gameState.lanePositions[gameState.playerLane];
+                playerMesh.position.x += (targetX - playerMesh.position.x) * 15 * delta;
+                
+                if (gameState.isJumping) {
+                    gameState.playerY += gameState.jumpVelocity * delta;
+                    gameState.jumpVelocity -= 250 * delta; 
+                    
+                    if (gameState.playerY <= 0) {
+                        gameState.playerY = 0;
+                        gameState.isJumping = false;
+                        gameState.jumpVelocity = 0;
+                    }
+                }
+                playerMesh.position.y = gameState.playerY;
+                
+                const time = clock.getElapsedTime();
+                const runSpeed = (gameState.baseSpeed / 4) * gameState.speedMultiplier; 
+                
+                // ===============================================
+                // アニメーションを画像の動きに合わせて変更
+                // ===============================================
+                if (!gameState.isJumping) {
+                    const swing = Math.sin(time * runSpeed); 
+                    const bounce = Math.abs(Math.sin(time * runSpeed)); 
+                    
+                    // 画像全体を上下に弾ませ、少し左右に揺らすことで走っている感を示す
+                    playerMesh.userData.plane.position.y = 9 + bounce * 1.5;
+                    playerMesh.userData.plane.rotation.z = -swing * 0.1;
+                    playerMesh.userData.plane.rotation.x = 0; // 倒れ込みリセット
+                } else {
+                    // ジャンプ中は少し後ろに傾ける
+                    playerMesh.userData.plane.rotation.z = 0;
+                    playerMesh.userData.plane.rotation.x = 0.2;
+                }
+                // ===============================================
+
+                camera.position.x += (0 - camera.position.x) * 5 * delta;
+                camera.position.y += (20 + (gameState.playerY * 0.5) - camera.position.y) * 5 * delta; // カメラの高さを少し低く追従
+
+                const moveDist = (gameState.baseSpeed * gameState.speedMultiplier) * delta;
+                gridHelper.position.z += moveDist;
+                if (gridHelper.position.z > 40) gridHelper.position.z = 0;
+
+                gameState.wallZ += moveDist;
+                
+                gameState.walls.forEach(wall => {
+                    wall.position.z = gameState.wallZ;
+                });
+
+                if (gameState.itemActive) {
+                    gameState.itemTimer -= delta;
+                    
+                    itemMesh.rotation.y += 5 * delta;
+                    itemMesh.rotation.x += 3 * delta;
+                    
+                    const bounceScale = 1.0 + Math.sin(gameState.itemTimer * 10) * 0.2;
+                    itemMesh.scale.set(bounceScale, bounceScale, bounceScale);
+
+                    if (gameState.playerLane === gameState.itemLane) {
+                        const isPlayerJumping = gameState.playerY > 8;
+                        if (gameState.itemIsHigh === isPlayerJumping) {
+                            gameState.lives++;
+                            updateLivesUI();
+                            healEffect();
+                            scene.remove(itemMesh);
+                            gameState.itemActive = false;
+                        }
+                    }
+
+                    if (gameState.itemActive && gameState.itemTimer <= 0) {
+                        scene.remove(itemMesh);
+                        gameState.itemActive = false;
+                    }
+                }
+
+                if (gameState.wallZ > 28 && !gameState.wallPassed) {
+                    gameState.wallPassed = true;
+                    let success = false;
+                    const currentQ = gameState.currentQuestions[gameState.questionIndex];
+
+                    if (gameState.currentIsAllWrong) {
+                        if (gameState.isJumping && gameState.playerY > 10) {
+                            success = true;
+                        }
+                    } else {
+                        if (gameState.playerLane === gameState.correctLane && !gameState.isJumping) {
+                            success = true;
+                        }
+                    }
+
+                    if (success) {
+                        gameState.score++;
+                        document.getElementById('score-display').innerText = gameState.score;
+                        
+                        // 5問正解ごとにスピードを1.1倍に
+                        if (gameState.score % 5 === 0) {
+                            gameState.baseSpeed *= 1.1;
+                            speedUpEffect();
+                        }
+
+                        gameState.speedMultiplier = 3.0; 
+                        
+                        if (!gameState.currentIsAllWrong) {
+                           gameState.walls.forEach(w => w.visible = false);
+                        }
+                        
+                        gameState.questionIndex++;
+                        setTimeout(() => { if(gameState.status === 'playing') spawnNextQuestion(); }, 200);
+                        
+                    } else {
+                        // 間違えた問題を配列に記録（重複を避ける）
+                        if (!gameState.mistakes.find(m => m.en === currentQ.en)) {
+                            gameState.mistakes.push(currentQ);
+                        }
+
+                        gameState.lives--;
+                        updateLivesUI();
+                        damageEffect();
+                        
+                        if (gameState.lives <= 0) {
+                            triggerGameOver();
+                        } else {
+                            gameState.questionIndex++;
+                            setTimeout(() => { if(gameState.status === 'playing') spawnNextQuestion(); }, 400);
+                        }
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // --- UI / 画面制御 ---
+        function showScreen(screenId) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+            if(screenId) document.getElementById(screenId).classList.remove('hidden');
+        }
+
+        function updateLivesUI() {
+            let hearts = '';
+            for(let i=0; i<3; i++) hearts += (i < gameState.lives) ? '❤️' : '🖤';
+            document.getElementById('lives-display').innerText = hearts;
+        }
+
+        function startGame() {
+            gameState.status = 'playing';
+            gameState.score = 0;
+            gameState.lives = 3;
+            gameState.questionIndex = 0;
+            gameState.baseSpeed = 80; // スタート時は初期スピードに戻す
+            gameState.mistakes = [];  // 間違えた履歴をリセット
+            gameState.playerLane = 1; 
+            gameState.playerY = 0;
+            gameState.isJumping = false;
+            gameState.healItemSpawnCount = 0;
+            
+            if (gameState.itemActive) {
+                scene.remove(itemMesh);
+                gameState.itemActive = false;
+            }
+            
+            let shuffled = shuffle([...ALL_WORDS]);
+            gameState.currentQuestions = shuffled.slice(0, gameState.maxQuestions);
+            
+            document.getElementById('score-display').innerText = '0';
+            updateLivesUI();
+            
+            showScreen(null); 
+            document.getElementById('hud').classList.remove('hidden');
+            
+            spawnNextQuestion();
+        }
+
+        function triggerGameOver() {
+            gameState.status = 'gameover';
+            document.getElementById('hud').classList.add('hidden');
+            populateReviewList('gameover-review');
+            showScreen('screen-gameover');
+        }
+
+        function triggerVictory() {
+            gameState.status = 'victory';
+            document.getElementById('hud').classList.add('hidden');
+            populateReviewList('victory-review');
+            showScreen('screen-victory');
+        }
+
+        function onWindowResize() {
+            const aspect = window.innerWidth / window.innerHeight;
+            camera.aspect = aspect;
+            // リサイズ時も縦長なら視野角を広げてはみ出しを防ぐ
+            camera.fov = aspect < 1 ? 95 : 75;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        initThreeJS();
+    </script>
+</body>
+</html>
